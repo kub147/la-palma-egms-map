@@ -253,15 +253,6 @@
   .leaflet-popup-content table td { padding: 1px 0; vertical-align: top; }
   .leaflet-tooltip { border: 1px solid var(--ramka); border-radius: 6px; box-shadow: none; font-family: var(--font); }
 
-  @media (max-width: 860px) {
-    .topbar { height: 56px; padding: 0 12px; }
-    .topbar h1 { font-size: 14px; }
-    .topbar p { font-size: 11.5px; }
-    .znak { width: 24px; height: 24px; }
-    .zrodla { display: none; }
-    .folium-map { top: 64px !important; left: 8px !important; right: 8px !important; bottom: 42vh !important; }
-    aside.panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: calc(42vh - 16px); }
-  }
 </style>
 
 <header class="topbar">
@@ -310,14 +301,191 @@
   </div>
 </aside>
 
-<script>
-  // Na małym ekranie lista warstw startuje zwinięta, żeby nie zasłaniała mapy
-  window.addEventListener("load", function () {
-    if (window.innerWidth < 860) {
-      document.querySelectorAll(".leaflet-control-layers")
-        .forEach(function (el) { el.classList.remove("leaflet-control-layers-expanded"); });
+<style>
+  /* Telefon: mapa na cały ekran, panel jako arkusz wysuwany od dołu */
+  .uchwyt, .szczegoly { display: none; }
+  @media (max-width: 860px) {
+    :root { --peek: 178px; }
+    html, body { height: 100%; height: 100dvh; }
+    .topbar { height: 56px; padding: 0 14px; gap: 10px; }
+    .marka { gap: 10px; }
+    .topbar h1 {
+      font-size: 14.5px; line-height: 1.25; white-space: normal;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
     }
-  });
+    .topbar p, .zrodla { display: none; }
+    .znak { width: 22px; height: 22px; border-radius: 6px; }
+    .folium-map {
+      top: 56px !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+      border: 0 !important; border-radius: 0 !important;
+    }
+    aside.panel {
+      top: auto; left: 0; right: 0; bottom: 0; width: auto; height: auto; z-index: 1001;
+      max-height: var(--peek); overflow: hidden;
+      padding: 0 16px calc(18px + env(safe-area-inset-bottom));
+      border: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -6px 24px rgba(17, 24, 39, .16);
+      transition: max-height .28s ease;
+    }
+    aside.panel.rozwiniety {
+      max-height: 82vh; max-height: 82dvh; overflow-y: auto;
+      -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    }
+    .uchwyt {
+      position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; align-items: center;
+      gap: 5px; width: calc(100% + 32px); margin: 0 -16px 4px; padding: 8px 16px 8px;
+      border: 0; background: var(--karta); color: var(--wyciszony);
+      font: 600 12px/1 var(--font); cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .uchwyt::before { content: ""; width: 40px; height: 5px; border-radius: 3px; background: #d1d5db; }
+    .etykieta { margin-bottom: 6px; }
+    .liczby {
+      grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(136px, 42%);
+      overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 16px; margin: 0 -16px; padding: 0 16px 2px;
+      scrollbar-width: none;
+    }
+    .liczby::-webkit-scrollbar { display: none; }
+    .liczby div { scroll-snap-align: start; padding: 9px 12px; }
+    .liczby b { font-size: 21px; }
+    .liczby small { font-size: 12px; }
+    .wiersz { margin: 9px 0; font-size: 14px; }
+    .wiersz i { width: 14px; height: 14px; }
+    .opis { font-size: 13.5px; }
+
+    .szczegoly:not([hidden]) { display: block; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--ramka); }
+    .szczegoly-naglowek { display: flex; align-items: center; justify-content: space-between; }
+    .szczegoly-naglowek .etykieta { margin: 0; }
+    .zamknij {
+      width: 36px; height: 36px; margin-right: -8px; border: 0; border-radius: 50%;
+      background: #f3f4f6; color: var(--tekst); font-size: 15px; line-height: 36px; cursor: pointer;
+    }
+    .szczegoly-tresc > div { font-family: var(--font) !important; font-size: 14px !important; }
+    .szczegoly-tresc table { width: 100%; margin: 0; border-collapse: collapse; }
+    .szczegoly-tresc td { padding: 0 !important; text-align: left; vertical-align: top; }
+    .szczegoly-tresc table table { margin: 8px 0 10px; }
+    .szczegoly-tresc table table td { padding: 6px 0 !important; border-bottom: 1px solid #f1f2f4; }
+    .szczegoly-tresc table table td:last-child { padding-left: 12px !important; text-align: right; }
+    .szczegoly-tresc svg { display: block; width: 100%; height: auto; margin-top: 4px; }
+
+    .leaflet-control-zoom, .leaflet-control-scale { display: none !important; }
+    .leaflet-bottom { bottom: calc(var(--peek) - 6px); }
+    .leaflet-control-attribution {
+      max-width: 72vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+      font-size: 9px !important; opacity: .85;
+    }
+    .leaflet-control-layers-toggle { width: 44px !important; height: 44px !important; }
+    .leaflet-control-layers-expanded {
+      max-width: calc(100vw - 24px); max-height: 58vh; max-height: 58dvh; overflow-y: auto;
+      padding: 10px 14px; font-size: 14px;
+    }
+    .leaflet-control-layers label { margin: 0; padding: 6px 0; }
+    .leaflet-popup-pane { display: none; }
+  }
+</style>
+
+<script>
+  // Telefon: arkusz z legendą, szczegóły klikniętego budynku w arkuszu zamiast dymka,
+  // lista warstw zwinięta i zamykana dotknięciem mapy
+  (function () {
+    var LAVA_BOUNDS = [[28.599175, -17.934693], [28.63232, -17.863332]];
+    var mq = window.matchMedia("(max-width: 860px)");
+
+    window.addEventListener("load", function () {
+      var panel = document.querySelector("aside.panel");
+      var mapEl = document.querySelector(".folium-map");
+      var map = mapEl && window[mapEl.id];
+      if (!panel || !map) return;
+
+      var uchwyt = document.createElement("button");
+      uchwyt.type = "button";
+      uchwyt.className = "uchwyt";
+      var napis = document.createElement("span");
+      uchwyt.appendChild(napis);
+
+      var det = document.createElement("section");
+      det.className = "szczegoly";
+      det.hidden = true;
+      det.innerHTML = '<div class="szczegoly-naglowek"><span class="etykieta">Wybrany obiekt</span>' +
+        '<button type="button" class="zamknij" aria-label="Zamknij szczegóły">✕</button></div>' +
+        '<div class="szczegoly-tresc"></div>';
+      panel.insertBefore(det, panel.firstChild);
+      panel.insertBefore(uchwyt, panel.firstChild);
+      var tresc = det.querySelector(".szczegoly-tresc");
+
+      function ustaw(rozwin) {
+        panel.classList.toggle("rozwiniety", rozwin);
+        uchwyt.setAttribute("aria-expanded", rozwin ? "true" : "false");
+        napis.textContent = rozwin ? "Zwiń" : "Legenda i opis";
+        if (!rozwin) panel.scrollTop = 0;
+      }
+      function zamknijSzczegoly() {
+        det.hidden = true;
+        ustaw(false);
+      }
+      ustaw(false);
+
+      uchwyt.addEventListener("click", function () { ustaw(!panel.classList.contains("rozwiniety")); });
+      det.querySelector(".zamknij").addEventListener("click", zamknijSzczegoly);
+
+      // Przesunięcie palcem po uchwycie: w górę rozwija, w dół zwija
+      var y0 = null;
+      uchwyt.addEventListener("touchstart", function (e) { y0 = e.touches[0].clientY; }, { passive: true });
+      uchwyt.addEventListener("touchend", function (e) {
+        if (y0 === null) return;
+        var dy = e.changedTouches[0].clientY - y0;
+        y0 = null;
+        if (Math.abs(dy) > 30) {
+          e.preventDefault();
+          ustaw(dy < 0);
+        }
+      });
+
+      // Szczegóły budynku lub punktu EGMS trafiają do arkusza
+      var ostatniPopup = 0;
+      map.on("popupopen", function (e) {
+        if (!mq.matches) return;
+        var el = e.popup.getElement();
+        var c = el && el.querySelector(".leaflet-popup-content");
+        if (!c) return;
+        tresc.innerHTML = c.innerHTML;
+        tresc.querySelectorAll("svg").forEach(function (s) {
+          var w = s.getAttribute("width"), h = s.getAttribute("height");
+          if (w && h && !s.getAttribute("viewBox")) s.setAttribute("viewBox", "0 0 " + w + " " + h);
+          s.removeAttribute("width");
+          s.removeAttribute("height");
+        });
+        det.hidden = false;
+        ostatniPopup = Date.now();
+        setTimeout(function () {
+          map.closePopup(e.popup);
+          var src = e.popup._source;
+          if (src && src.closeTooltip) src.closeTooltip();
+        }, 0);
+        ustaw(true);
+        panel.scrollTop = 0;
+      });
+
+      // Lista warstw: zwinięta na starcie, otwiera się ikoną, zamyka dotknięciem mapy
+      var lc = document.querySelector(".leaflet-control-layers");
+      var lcToggle = lc && lc.querySelector(".leaflet-control-layers-toggle");
+      if (lc && mq.matches) lc.classList.remove("leaflet-control-layers-expanded");
+      if (lcToggle) {
+        lcToggle.addEventListener("click", function () {
+          if (mq.matches) lc.classList.add("leaflet-control-layers-expanded");
+        });
+      }
+
+      map.on("click", function () {
+        if (!mq.matches) return;
+        if (lc) lc.classList.remove("leaflet-control-layers-expanded");
+        if (Date.now() - ostatniPopup > 400 && panel.classList.contains("rozwiniety")) zamknijSzczegoly();
+      });
+
+      if (mq.matches) {
+        map.invalidateSize();
+        map.fitBounds(LAVA_BOUNDS, { paddingTopLeft: [12, 12], paddingBottomRight: [12, panel.offsetHeight + 12] });
+      }
+    });
+  })();
 </script>
     
             <div class="folium-map" id="map_f814a3298835f2bc9e81128de721a1a6" ></div>
